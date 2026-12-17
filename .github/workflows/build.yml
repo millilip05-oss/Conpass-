@@ -1,0 +1,36 @@
+name: Build APK
+on: [push, workflow_dispatch]
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    env:
+      KS: ${{ secrets.KEYSTORE_BASE64 }}
+      KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+      KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+      KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v5
+        with: { gradle-version: '8.9' }
+      - name: Unpack project
+        run: |
+          ZIP=$(ls Compass*.zip 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$ZIP" ]; then unzip -oq "$ZIP" -d unpacked; fi
+      - name: Build APK
+        run: |
+          if [ -d unpacked ]; then S=$(find unpacked -name settings.gradle | head -n 1); else S=$(find . -name settings.gradle -not -path './.git/*' | head -n 1); fi
+          cd "$(dirname "$S")"
+          if [ -n "$KS" ]; then
+            echo "$KS" | base64 -d > "$RUNNER_TEMP/key.jks"
+            KEYSTORE_FILE="$RUNNER_TEMP/key.jks" gradle assembleRelease
+          else
+            gradle assembleDebug
+          fi
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Compass-apk
+          path: |
+            **/build/outputs/apk/**/*.apk
+          if-no-files-found: error 
